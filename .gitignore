@@ -1,0 +1,11 @@
+# Generated reports contain real local usage data.
+report.html
+# Appeal drafts contain the account email.
+appeal-draft.md
+
+# Python and editor artifacts
+__pycache__/
+*.pyc
+.DS_Store
+*.tmp
+*.tmp-cc-checkup
