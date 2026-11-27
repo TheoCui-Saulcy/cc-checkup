@@ -931,6 +931,7 @@ def print_report(report, html=None):
         for index, step in enumerate(PLAYBOOK, 1):
             block(f"{index}. {step}", "    ", "   ")
     print("\n  " + paint("本机自查分仅反映已扫描的风险。账号处置以官方通知为准。", "2"))
+    print("  " + paint("纯本地检测：数据只保存在本机，不上传任何内容。仅向 ipinfo.io 查询出口 IP。", "2"))
     if html:
         print("  " + paint(f"完整报告  {html.resolve()}", "2"))
 
@@ -1229,6 +1230,7 @@ def write_html(path, report):
         "<button type='button' onclick='window.print()'>导出 PDF</button></div>"
         + hero + "".join(sections)
         + "<footer><p>本机自查分仅反映已扫描的风险，账号处置以官方通知为准。</p>"
+        "<p>纯本地检测：本报告在你的电脑上生成，数据不上传。唯一的外部请求是向 ipinfo.io 查询出口 IP。</p>"
         f"<p><a href='{REGIONS}'>官方支持地区</a> · <a href='{APPEALS}'>账号复核与申诉</a></p></footer>"
         f"</main><script>{HTML_SCRIPT}</script></body></html>"
     )
