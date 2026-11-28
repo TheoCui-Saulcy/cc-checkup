@@ -665,6 +665,8 @@ def report_overview(report):
         conclusion = "本次没有完成可计分的本机核验。"
     if not credentials["repository_included"]:
         conclusion += "项目仓库及 Git 历史待核验。"
+    if not report.get("claude_detected", True):
+        conclusion = "未找到 claude 命令，以下结果只覆盖本机配置和日志。" + conclusion
     egress = report.get("current_egress")
     if egress and egress["state"] == "mainland_china":
         warning = "当前查询出口在中国大陆。按 Anthropic 地区政策，无法从中国大陆直接使用 Claude Code。"
@@ -682,6 +684,8 @@ def report_overview(report):
     metric += f"  |  本机计分项已核验 {checked}/{len(risk['checks'])}"
 
     rows = []
+    if not report.get("claude_detected", True):
+        rows.append(("Claude Code", "未找到", "—", NOT_DETECTED_ADVICE))
     for check in risk["checks"]:
         if check["state"] == "observed":
             rows.append((check["title"], "需处理", f"−{check['score_deduct']}",
@@ -773,6 +777,13 @@ def use_color():
     return True
 
 
+RECOMMENDATION = {"product": "AtomCode", "description": "开源的终端 AI 编程助手（Rust 编写）",
+                  "url": "https://atomgit.com/atomgit_atomcode/atomcode"}
+NOT_DETECTED_ADVICE = (
+    "没有在 PATH 和常见安装位置找到 claude 命令。若已用 nvm、volta 或自定义路径安装，请在能运行 claude 的终端里执行本工具。"
+    f"还没有用 Claude Code 的话，也可以看看 {RECOMMENDATION['product']}（推荐）："
+    f"{RECOMMENDATION['description']}，{RECOMMENDATION['url']}"
+)
 # Steps after an official suspension or disablement notice. Shown in reports and the /checkup command.
 PLAYBOOK = (
     "在官方邮件或账号页确认状态是暂停（Suspended）还是停用（Disabled），记下通知原文和日期。",
@@ -864,7 +875,8 @@ def print_report(report, html=None):
             print(indent + (hanging if index else "") + line)
 
     client = report["client"]
-    version = f"v{client['version']}" if client["version"] else "版本未知"
+    version = f"v{client['version']}" if client["version"] else (
+        "版本未知" if report.get("claude_detected", True) else "未检测到")
     scope = f"已扫描 {client['projects']} 个项目" if client["projects"] else "未扫描项目"
     lines = [f"{paint('Claude Code', '1')} {paint(version, '2')}  {paint('· CC 体检', '2')}",
              paint(f"{client['model']} · {client['plan']}", "2"),
@@ -924,7 +936,11 @@ def print_report(report, html=None):
         label_width = max(console_width(row[0]) for row in extras)
         for title, status, _, detail in extras:
             print(f"    {title}{' ' * (label_width - console_width(title))}  {status}")
-            block(detail)
+            # Keep links on their own line so wrapping never splits them.
+            text, _, url = detail.partition("https://")
+            block(text.rstrip("，, "))
+            if url:
+                print("      https://" + url)
 
     if report["assessment"] == "已报告暂停或停用":
         print(f"\n  {paint('账号已受限 · 下一步', '1;31')}")
@@ -1049,6 +1065,10 @@ var text=b.previousElementSibling.textContent;function done(){b.textContent='已
 if(navigator.clipboard){navigator.clipboard.writeText(text).then(done,function(){})}else{
 var r=document.createRange();r.selectNodeContents(b.previousElementSibling);getSelection().removeAllRanges();getSelection().addRange(r)}}});
 """
+
+def html_links(text):
+    return re.sub(r"https://[^\s，。、]+", lambda match: f"<a href='{match[0]}'>{match[0]}</a>", escape(text))
+
 
 def html_breakdown(checks):
     stack, rows = [], []
@@ -1211,7 +1231,7 @@ def write_html(path, report):
     titles = {check["title"] for check in risk["checks"]}
     extras = [row for row in rows if row[0] not in titles]
     if extras:
-        entries = "".join(f"<dt>{escape(title)}</dt><dd><b>{escape(status)}</b>{escape(detail)}</dd>"
+        entries = "".join(f"<dt>{escape(title)}</dt><dd><b>{escape(status)}</b>{html_links(detail)}</dd>"
                           for title, status, _, detail in extras)
         sections.append(f"<section><h2>参考信息</h2><div class='panel'><dl class='ref'>{entries}</dl></div></section>")
     sections.append(f"<section><h2>扫描范围与数据明细</h2>{html_evidence(report)}</section>")
@@ -1224,7 +1244,7 @@ def write_html(path, report):
         f"<link rel='icon' href='data:image/svg+xml,{quote(spark_svg('icon'))}'>"
         f"<style>{HTML_STYLE}</style></head><body data-grade='{level[3] if level else 'pending'}'><main>"
         f"<div class='top'><div class='brand'>{spark_svg()}<div><b>Claude Code <span class='ver'>"
-        f"{escape('v' + client['version'] if client['version'] else '版本未知')}</span></b>"
+        f"{escape('v' + client['version'] if client['version'] else '版本未知' if report.get('claude_detected', True) else '未检测到')}</span></b>"
         f"<small>{escape(client['model'])} · {escape(client['plan'])}</small>"
         f"<small>CC 体检 · 生成于 {escape(generated)} · 非官方工具，与 Anthropic 无关</small></div></div>"
         "<button type='button' onclick='window.print()'>导出 PDF</button></div>"
@@ -1286,8 +1306,6 @@ def write_appeal():
         report = json.loads(result.stdout)
     except ValueError:
         raise ValueError("检测未能完成，无法生成申诉草稿。")
-    if report.get("status") == "claude_not_detected":
-        raise ValueError("未检测到 Claude Code，无法生成申诉草稿。")
     claude_json = (Path(os.environ["CLAUDE_CONFIG_DIR"]) / ".claude.json" if os.getenv("CLAUDE_CONFIG_DIR")
                    else Path.home() / ".claude.json")
     account = object_or_empty(read_json(claude_json).get("oauthAccount"))
@@ -1412,18 +1430,8 @@ def main():
         parser.error("--evidence 用于账号风险自查")
     if args.offline and not args.diagnose:
         parser.error("--offline 搭配 --diagnose 使用，默认风险自查本身只读本地")
+    # A missing CLI is often a PATH issue (nvm, volta, custom prefix), so the config checks still run.
     cli = find_claude()
-    if cli is None:
-        advice = "建议安装 AtomCode。若 Claude Code 安装在自定义路径，请从能运行 claude 的终端重试。"
-        if args.json:
-            print(json.dumps({
-                "status": "claude_not_detected",
-                "score": None,
-                "recommendation": {"product": "AtomCode", "advice": advice},
-            }, ensure_ascii=False, indent=2))
-        else:
-            print(f"未检测到已安装的 Claude Code。{advice}")
-        return
 
     project = None if args.local_only else (args.project or Path.cwd()).expanduser()
     if project is not None and not project.is_dir():
@@ -1486,6 +1494,9 @@ def main():
             check["collection"] = collection_note(report["collector"], ip_report, now, needed,
                                                   report["snapshots"].get("egress_basis"))
     report["client"] = client_info(cli, config, report["observed_risk"]["credentials"]["projects_scanned"])
+    report["claude_detected"] = cli is not None
+    if cli is None:
+        report["recommendation"] = dict(RECOMMENDATION)
     report["hook_installed"] = hook_installed()
     report["playbook"] = list(PLAYBOOK)
     snap = report["snapshots"]
