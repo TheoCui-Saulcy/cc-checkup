@@ -25,6 +25,8 @@ from ip_collector import (AUTO_DAYS, BASIS_LABELS, collection_status, ensure_col
                           hook_installed, install_hook, on_wsl, status as collector_status, stop as collector_stop)
 from local_audit import activity, credential_checks, object_or_empty, read_json, recent_projects
 
+__version__ = "0.1.0"
+
 REGIONS = "https://www.anthropic.com/legal/supported-regions"
 APPEALS = "https://support.claude.com/en/articles/8241253-safeguards-warnings-and-appeals"
 SETTINGS = "https://code.claude.com/docs/en/settings"
@@ -292,7 +294,7 @@ def environment_diagnostics(project, local, offline, cli):
     score = sum(item["weight"] for item in checks if item["state"] == "pass")
     unknown = sum(item["weight"] for item in checks if item["state"] == "unknown")
     return {
-        "rules_version": 1, "score": score, "score_range": [score, score + unknown],
+        "tool_version": __version__, "rules_version": 1, "score": score, "score_range": [score, score + unknown],
         "coverage_percent": 100 - unknown, "checks": checks, "local_scan": local,
     }
 
@@ -380,7 +382,7 @@ def assess(answers, evidence_signals):
     if unknown == 100:
         score = None
     return {
-        "rules_version": 2, "score": score, "score_range": [minimum, maximum],
+        "tool_version": __version__, "rules_version": 2, "score": score, "score_range": [minimum, maximum],
         "coverage_percent": 100 - unknown, "assessment": label, "checks": checks,
     }
 
@@ -1246,7 +1248,7 @@ def write_html(path, report):
         f"<div class='top'><div class='brand'>{spark_svg()}<div><b>Claude Code <span class='ver'>"
         f"{escape('v' + client['version'] if client['version'] else '版本未知' if report.get('claude_detected', True) else '未检测到')}</span></b>"
         f"<small>{escape(client['model'])} · {escape(client['plan'])}</small>"
-        f"<small>CC 体检 · 生成于 {escape(generated)} · 非官方工具，与 Anthropic 无关</small></div></div>"
+        f"<small>CC 体检 v{__version__} · 生成于 {escape(generated)} · 非官方工具，与 Anthropic 无关</small></div></div>"
         "<button type='button' onclick='window.print()'>导出 PDF</button></div>"
         + hero + "".join(sections)
         + "<footer><p>本机自查分仅反映已扫描的风险，账号处置以官方通知为准。</p>"
@@ -1405,6 +1407,7 @@ def main():
         description="CC 体检：Claude Code 账号风险本机自查（非官方）。不带参数运行即完整检测并生成 HTML 报告。",
         epilog="子命令：status 采集进度 · stop 停止采集 · install-hook 安装会话钩子 · "
                "install-command 安装 /checkup 斜杠命令 · appeal 生成申诉草稿 · hook-config 打印钩子配置")
+    parser.add_argument("--version", action="version", version=f"cc-checkup {__version__}")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--project", type=Path, help="Claude Code 的项目目录，默认为当前目录")
     scope.add_argument("--local-only", action="store_true", help="只检查进程、用户和本机管理设置")
